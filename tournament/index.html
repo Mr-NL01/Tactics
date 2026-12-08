@@ -159,8 +159,8 @@ tr.cut td{padding:6px 0;border-bottom:0}
 .ghost:hover{border-color:var(--ink)}
 .ghost.armed{border-color:var(--red);color:var(--red)}
 /* Setup screen */
-.setup{display:grid;gap:22px;max-width:960px}
-.setup-row{display:flex;flex-wrap:wrap;gap:20px 36px;align-items:flex-start}
+.setup{display:grid;gap:22px;max-width:1040px}
+.setup-row{display:flex;flex-wrap:wrap;gap:20px 32px;align-items:flex-start}
 .field{display:grid;gap:6px}
 .lbl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .stepper{display:flex;align-items:center;gap:6px}
@@ -183,6 +183,7 @@ tr.cut td{padding:6px 0;border-bottom:0}
 .star svg{width:20px;height:20px;fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linejoin:round}
 .star[aria-pressed="true"] svg{fill:var(--brass);stroke:var(--brass)}
 @media (hover:hover){.star:hover svg{stroke:var(--ink)}}
+.tally-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
 .tally{height:38px;display:flex;align-items:center;font-weight:700;font-size:17px}
 .setup .warn{margin:0}
 .setup-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -486,7 +487,7 @@ document.addEventListener("click", e => {
     save(); renderSetup(); return;
   }
   if(act==="spread"){
-    S.setup.spread = b.dataset.v==="1";
+    S.setup.spread = !S.setup.spread;
     save(); renderSetup(); return;
   }
   if(act==="start"){ startTournament(); return; }
@@ -603,17 +604,12 @@ function renderSetup(){
       </div>
       <div class="field">
         <span class="lbl">Strong players</span>
-        <div class="tally">${marked ? `${marked} marked` : "None marked"}</div>
-        <p class="hint">${marked ? "Marked players are never partners." : "Tap the star next to a name to mark a strong player. Marked players are never partners."}</p>
-      </div>
-      ${marked ? `<div class="field">
-        <span class="lbl">Even spread</span>
-        <div class="segbtns">
-          <button class="segbtn" data-act="spread" data-v="1" data-k="spread1" aria-pressed="${su.spread}">On</button>
-          <button class="segbtn" data-act="spread" data-v="0" data-k="spread0" aria-pressed="${!su.spread}">Off</button>
+        <div class="tally-row">
+          <div class="tally">${marked ? `${marked} marked` : "None marked"}</div>
+          ${marked ? `<button class="segbtn" data-act="spread" data-k="spread" aria-pressed="${su.spread}">Even spread: ${su.spread ? "On" : "Off"}</button>` : ""}
         </div>
-        <p class="hint">Spreads the marked players over everyone else as partners. Turn off if a small group keeps getting the same matchups.</p>
-      </div>` : ""}
+        <p class="hint">${marked ? "Marked players are never partners. Even spread shares them out over everyone else; turn it off if a small group keeps getting the same matchups." : "Tap the star next to a name to mark a strong player. Marked players are never partners."}</p>
+      </div>
     </div>
     ${marked*2 > n ? `<p class="warn">With more than half the players marked, a few marked pairs may be unavoidable. Everyone still plays the same number of games.</p>` : ""}
     <div class="namegrid" id="namegrid">${cells}</div>
