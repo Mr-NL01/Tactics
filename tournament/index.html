@@ -179,6 +179,12 @@ tr.cut td{padding:6px 0;border-bottom:0}
 .cell .idx{font-family:var(--display);font-weight:800;font-size:15px;color:var(--muted);min-width:17px;text-align:right}
 .cell input{flex:1;min-width:0;height:36px;border:0;background:transparent;font:600 15px/1 var(--body);color:var(--ink)}
 .cell input:focus{outline:none}
+.star{flex:none;display:grid;place-items:center;width:36px;height:36px;margin-right:-8px;padding:0;border:0;border-radius:4px;background:none;cursor:pointer}
+.star svg{width:20px;height:20px;fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linejoin:round}
+.star[aria-pressed="true"] svg{fill:var(--brass);stroke:var(--brass)}
+@media (hover:hover){.star:hover svg{stroke:var(--ink)}}
+.tally{height:38px;display:flex;align-items:center;font-weight:700;font-size:17px}
+.setup .warn{margin:0}
 .setup-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .err{margin:0;padding:9px 11px;border-radius:4px;background:var(--red-soft);color:var(--red);font-size:13px;font-weight:600}
 .prog-col{display:grid;justify-items:end;gap:10px;width:min(100%,340px)}
@@ -195,7 +201,7 @@ tr.cut td{padding:6px 0;border-bottom:0}
   </header>
   <section class="panel setup" id="setup"></section>
   <footer class="foot">
-    <p>Tactics, 2 vs 2, rotating partners. The schedule is built for you: games spread evenly over the players, nobody on two boards in the same round, and partners and opponents kept fresh for as long as the numbers allow.</p>
+    <p>Tactics, 2 vs 2, rotating partners. The schedule is built for you: games spread evenly over the players, nobody on two boards in the same round, and partners and opponents kept fresh for as long as the numbers allow. Players marked with a star are never partners.</p>
   </footer>
 </div>
 
@@ -230,12 +236,18 @@ tr.cut td{padding:6px 0;border-bottom:0}
 const MINP = 4, MAXP = 20, MAXR = 40;
 const KEY = "tactics-tournament-v1";
 const blank = () => ({winner:null,goals:{a:null,b:null}});
-const fresh = () => ({setup:{names:Array(8).fill(""),boards:1,rounds:8,edited:false},tour:null,results:{},final:{lineup:null,...blank()},order:[]});
+const fresh = () => ({setup:{names:Array(8).fill(""),strong:Array(8).fill(false),spread:true,boards:1,rounds:8,edited:false},tour:null,results:{},final:{lineup:null,...blank()},order:[]});
 let S = load();
 function load(){
   try{
     const s = JSON.parse(localStorage.getItem(KEY));
-    if(s && s.setup && Array.isArray(s.setup.names) && s.results && s.final) return s;
+    if(s && s.setup && Array.isArray(s.setup.names) && s.results && s.final){
+      // Saved before strong players existed: nobody is marked, spread defaults on
+      const su = s.setup;
+      if(!Array.isArray(su.strong) || su.strong.length!==su.names.length) su.strong = su.names.map(() => false);
+      if(typeof su.spread!=="boolean") su.spread = true;
+      return s;
+    }
   }catch(e){}
   return fresh();
 }
@@ -457,11 +469,24 @@ document.addEventListener("click", e => {
   if(act==="clearnames"){
     if(!confirmed(b, "Tap again to delete every name", "Delete all players")) return;
     S.setup.names = S.setup.names.map(() => "");
+    S.setup.strong = S.setup.strong.map(() => false);
     showErr(""); save(); renderSetup(); return;
   }
   if(act==="shuffle"){
-    const filled = shuffle(S.setup.names.map(v => v.trim()).filter(Boolean));
-    S.setup.names = S.setup.names.map((_, i) => filled[i] || "");
+    // Stars travel with their names; fully empty cells go to the end
+    const su = S.setup;
+    const filled = shuffle(su.names.map((v,i) => ({name:v.trim(), strong:su.strong[i]})).filter(e => e.name || e.strong));
+    su.names = su.names.map((_, i) => filled[i] ? filled[i].name : "");
+    su.strong = su.strong.map((_, i) => !!(filled[i] && filled[i].strong));
+    save(); renderSetup(); return;
+  }
+  if(act==="strong"){
+    const i = +b.dataset.i;
+    S.setup.strong[i] = !S.setup.strong[i];
+    save(); renderSetup(); return;
+  }
+  if(act==="spread"){
+    S.setup.spread = b.dataset.v==="1";
     save(); renderSetup(); return;
   }
   if(act==="start"){ startTournament(); return; }
@@ -525,9 +550,11 @@ const defaultRounds = (n, boards) => Math.max(1, Math.min(MAXR, Math.round(n/boa
 
 function setCount(n){
   n = Math.max(MINP, Math.min(MAXP, Math.floor(n) || MINP));
-  const names = S.setup.names;
+  const names = S.setup.names, strong = S.setup.strong;
   while(names.length < n) names.push("");
   names.length = n;
+  while(strong.length < n) strong.push(false);
+  strong.length = n;
   if(n < 8 && S.setup.boards === 2) S.setup.boards = 1;
   if(!S.setup.edited) S.setup.rounds = defaultRounds(n, S.setup.boards);
   save(); renderSetup();
@@ -538,11 +565,16 @@ function gamesEach(){
   return (S.setup.rounds * S.setup.boards * 4) / n;
 }
 
+const STAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L14.5 9.3L21.1 9.8L16.1 14.1L17.6 20.6L12 17.1L6.4 20.6L7.9 14.1L2.9 9.8L9.5 9.3Z"/></svg>`;
+const starLabel = i => `Mark ${S.setup.names[i].trim() || `Player ${i+1}`} as a strong player`;
+
 function renderSetup(){
   const su = S.setup, n = su.names.length;
+  const k = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
   const cells = su.names.map((v,i) =>
-    `<label class="cell"><span class="idx">${i+1}</span><input type="text" id="p${i}" data-i="${i}" value="${esc(v)}" placeholder="Name" autocomplete="off" spellcheck="false"></label>`).join("");
+    `<div class="cell"><span class="idx">${i+1}</span><input type="text" id="p${i}" data-i="${i}" value="${esc(v)}" placeholder="Name" autocomplete="off" spellcheck="false" aria-label="Player ${i+1} name"><button class="star" data-act="strong" data-i="${i}" data-k="star${i}" aria-pressed="${su.strong[i]}" aria-label="${esc(starLabel(i))}">${STAR}</button></div>`).join("");
   const each = gamesEach();
+  const marked = su.strong.filter(Boolean).length;
   document.getElementById("setup").innerHTML = `
     <div class="setup-row">
       <div class="field">
@@ -569,7 +601,21 @@ function renderSetup(){
         </div>
         <p class="hint" id="roundhint">${su.rounds*su.boards} games in total, about ${each.toFixed(each % 1 ? 1 : 0)} each.</p>
       </div>
+      <div class="field">
+        <span class="lbl">Strong players</span>
+        <div class="tally">${marked ? `${marked} marked` : "None marked"}</div>
+        <p class="hint">${marked ? "Marked players are never partners." : "Tap the star next to a name to mark a strong player. Marked players are never partners."}</p>
+      </div>
+      ${marked ? `<div class="field">
+        <span class="lbl">Even spread</span>
+        <div class="segbtns">
+          <button class="segbtn" data-act="spread" data-v="1" data-k="spread1" aria-pressed="${su.spread}">On</button>
+          <button class="segbtn" data-act="spread" data-v="0" data-k="spread0" aria-pressed="${!su.spread}">Off</button>
+        </div>
+        <p class="hint">Spreads the marked players over everyone else as partners. Turn off if a small group keeps getting the same matchups.</p>
+      </div>` : ""}
     </div>
+    ${marked*2 > n ? `<p class="warn">With more than half the players marked, a few marked pairs may be unavoidable. Everyone still plays the same number of games.</p>` : ""}
     <div class="namegrid" id="namegrid">${cells}</div>
     <p class="err" id="err" hidden></p>
     <div class="setup-acts">
@@ -577,6 +623,7 @@ function renderSetup(){
       <button class="ghost" data-act="shuffle" data-k="shuffle">Shuffle players</button>
       <button class="btn" data-act="start" data-k="start">Lock players and play</button>
     </div>`;
+  if(k){ const el = document.querySelector(`#setup [data-k="${CSS.escape(k)}"]`); if(el) el.focus(); }
 }
 
 function showErr(msg){
@@ -586,38 +633,130 @@ function showErr(msg){
 }
 
 /* ---------- Schedule builder ---------- */
-function buildSchedule(players, boards, rounds){
-  const per = boards * 4, pairKey = (a,b) => a < b ? a+"|"+b : b+"|"+a;
-  let best = null, bestCost = Infinity;
-  for(let attempt=0; attempt<24; attempt++){
-    const partner = {}, opp = {}, plays = {}, last = {};
-    players.forEach(p => { plays[p] = 0; last[p] = -99; });
-    const games = []; let cost = 0;
-    for(let r=1; r<=rounds; r++){
-      // Fewest games first, then whoever has waited longest; ties broken at random
-      const pool = shuffle(players.slice()).sort((x,y) => plays[x]-plays[y] || last[x]-last[y]).slice(0, per);
-      let bestArr = null, bestSc = Infinity;
-      for(let t=0; t<600; t++){
-        const arr = shuffle(pool.slice());
-        let sc = 0;
-        for(let b=0; b<boards; b++){
-          const [p1,p2,p3,p4] = arr.slice(b*4, b*4+4);
-          sc += 1000 * ((partner[pairKey(p1,p2)]||0) + (partner[pairKey(p3,p4)]||0));
-          sc += 10 * ((opp[pairKey(p1,p3)]||0) + (opp[pairKey(p1,p4)]||0) + (opp[pairKey(p2,p3)]||0) + (opp[pairKey(p2,p4)]||0));
+// Costs, strictly in this order: two marked players as partners, a repeated
+// partner, uneven spread of marked partners, a repeated opponent, and last
+// a small nudge to let whoever has waited longest play first.
+const COST = {strongPair:1e6, partner:1000, spread:100, opp:10, wait:1};
+
+// Every way to seat 4 x boards players as games of two teams of two, as seat
+// lists [a1,a2,b1,b2, a1,a2,b1,b2 ...]: 3 for one board, 315 for two
+function seatings(boards){
+  const match = idx => {
+    if(!idx.length) return [[]];
+    const [x, ...rest] = idx;
+    return rest.flatMap((y,k) => match(rest.filter((_,j) => j!==k)).map(m => [[x,y], ...m]));
+  };
+  const teams = match([...Array(boards*4).keys()]);
+  return teams.flatMap(ts => match([...ts.keys()]).map(gs => gs.flatMap(([t,u]) => [...ts[t], ...ts[u]])));
+}
+
+// Up to `limit` ways to pick ns of the marked and nu of the unmarked tier
+// players: all of them when there are few enough, otherwise the
+// longest-waiting pick plus random ones
+function picks(tierS, tierU, ns, nu, last, limit){
+  const count = (a,m) => { let t = 1; for(let i=0; i<m; i++) t = t * (a-i) / (i+1); return t; };
+  if(count(tierS.length, ns) * count(tierU.length, nu) > limit){
+    const waited = arr => arr.slice().sort((x,y) => last[x]-last[y]);
+    const out = [[...waited(tierS).slice(0, ns), ...waited(tierU).slice(0, nu)]];
+    while(out.length < limit) out.push([...shuffle(tierS.slice()).slice(0, ns), ...shuffle(tierU.slice()).slice(0, nu)]);
+    return out;
+  }
+  const all = (arr, m) => {
+    const out = [], pick = [];
+    const walk = from => {
+      if(pick.length===m){ out.push(pick.slice()); return; }
+      for(let i=from; i<=arr.length-(m-pick.length); i++){ pick.push(arr[i]); walk(i+1); pick.pop(); }
+    };
+    walk(0);
+    return out;
+  };
+  const us = all(tierU, nu);
+  return all(tierS, ns).flatMap(s => us.map(u => s.concat(u)));
+}
+
+function buildSchedule(players, boards, rounds, {strong = new Set(), spread = true} = {}){
+  const n = players.length, per = boards * 4, seats = seatings(boards);
+  const star = players.map(p => strong.has(p)), k = star.filter(Boolean).length;
+  // Think of the rotation as one long line of seats, everyone once per pass.
+  // Marked players get seats spread as evenly as possible along that line,
+  // so a round never holds more than two per board while k <= n/2.
+  const marked = r => Math.floor(r*per*k/n) - Math.floor((r-1)*per*k/n);
+  const limit = boards===1 ? 500 : 60, attempts = boards===1 ? 16 : 8;
+  // Attempts are compared on marked pairs, then repeated partners, then the rest
+  let best = null, bestRank = [Infinity];
+  for(let attempt=0; attempt<attempts; attempt++){
+    const partner = new Int32Array(n*n), opp = new Int32Array(n*n);
+    const plays = new Int32Array(n), last = new Int32Array(n).fill(-99), mates = new Int32Array(n);
+    const games = []; let cost = 0, pairs = 0, repeats = 0, fewest = 0;
+    const pairCost = (x,y) => {
+      let c = COST.partner * partner[x*n+y];
+      if(star[x] && star[y]) c += COST.strongPair;
+      // Measured from whoever has had the fewest marked partners, and capped
+      // so it never outweighs a repeated partner
+      else if(spread && star[x]!==star[y]) c += COST.spread * Math.min(9, mates[star[x] ? y : x] - fewest);
+      return c;
+    };
+    // Cheapest way to seat a full round's pool, starting from cost `base`;
+    // gives up (seat null) once it can't beat `bound`
+    const seatPool = (pool, base, bound) => {
+      const pc = new Float64Array(per*per), oc = new Float64Array(per*per);
+      for(let i=0; i<per; i++) for(let j=i+1; j<per; j++){
+        pc[i*per+j] = pc[j*per+i] = pairCost(pool[i], pool[j]);
+        oc[i*per+j] = oc[j*per+i] = COST.opp * opp[pool[i]*n+pool[j]];
+      }
+      let seat = null;
+      for(const s of seats){
+        let c = base;
+        for(let g=0; g<per && c<bound; g+=4){
+          const a1=s[g], a2=s[g+1], b1=s[g+2], b2=s[g+3];
+          c += pc[a1*per+a2] + pc[b1*per+b2] + oc[a1*per+b1] + oc[a1*per+b2] + oc[a2*per+b1] + oc[a2*per+b2];
         }
-        if(sc < bestSc){ bestSc = sc; bestArr = arr; if(sc === 0) break; }
+        if(c < bound){ bound = c; seat = s; }
+      }
+      return {cost:bound, seat};
+    };
+    for(let r=1; r<=rounds; r++){
+      // Fairness is fixed: everyone below the cut plays, and the rest of the
+      // pool comes from the tier on the cut. Who in that tier plays is free.
+      const order = shuffle([...Array(n).keys()]).sort((x,y) => plays[x]-plays[y]);
+      const cut = plays[order[per-1]];
+      const forced = order.filter(p => plays[p] < cut), tier = order.filter(p => plays[p]===cut);
+      const tierS = tier.filter(p => star[p]), tierU = tier.filter(p => !star[p]), m = per - forced.length;
+      // How many of the free picks are marked follows the seat line (clamped
+      // in case the tier can't supply it)
+      const ns = Math.max(0, m - tierU.length, Math.min(m, tierS.length, marked(r) - forced.filter(p => star[p]).length));
+      const minLast = Math.min(...tier.map(p => last[p]));
+      let bestSc = Infinity, bestPool = null, bestSeat = null;
+      for(const pick of picks(tierS, tierU, ns, m - ns, last, limit)){
+        const pool = forced.concat(pick);
+        const left = tier.filter(p => !pick.includes(p));
+        let sc = 0;
+        pick.forEach(p => sc += COST.wait * (last[p]-minLast));
+        if(sc >= bestSc) continue;
+        // Left out players that fill exactly one round are stuck together
+        // next round, so count how well they can be seated (as things stand)
+        if(left.length===per){ sc = seatPool(left, sc, bestSc).cost; if(sc >= bestSc) continue; }
+        const {cost:c, seat} = seatPool(pool, sc, bestSc);
+        if(seat){ bestSc = c; bestPool = pool; bestSeat = seat; }
       }
       cost += bestSc;
-      for(let b=0; b<boards; b++){
-        const [p1,p2,p3,p4] = bestArr.slice(b*4, b*4+4);
-        games.push({id:`r${r}b${b+1}`, round:r, board:b+1, a:[p1,p2], b:[p3,p4]});
-        partner[pairKey(p1,p2)] = (partner[pairKey(p1,p2)]||0)+1;
-        partner[pairKey(p3,p4)] = (partner[pairKey(p3,p4)]||0)+1;
-        [[p1,p3],[p1,p4],[p2,p3],[p2,p4]].forEach(([x,y]) => opp[pairKey(x,y)] = (opp[pairKey(x,y)]||0)+1);
+      for(let g=0; g<per; g+=4){
+        const [p1,p2,p3,p4] = bestSeat.slice(g, g+4).map(i => bestPool[i]);
+        games.push({id:`r${r}b${g/4+1}`, round:r, board:g/4+1, a:[players[p1],players[p2]], b:[players[p3],players[p4]]});
+        [[p1,p2],[p3,p4]].forEach(([x,y]) => {
+          if(partner[x*n+y]) repeats++;
+          if(star[x] && star[y]) pairs++;
+          partner[x*n+y]++; partner[y*n+x]++;
+          if(star[x]!==star[y]) mates[star[x] ? y : x]++;
+        });
+        [[p1,p3],[p1,p4],[p2,p3],[p2,p4]].forEach(([x,y]) => { opp[x*n+y]++; opp[y*n+x]++; });
         [p1,p2,p3,p4].forEach(p => { plays[p]++; last[p] = r; });
       }
+      fewest = Math.min(...players.map((_,p) => star[p] ? Infinity : mates[p]));
     }
-    if(cost < bestCost){ bestCost = cost; best = games; if(cost === 0) break; }
+    const rank = [pairs, repeats, cost];
+    const i = rank.findIndex((v,j) => v !== bestRank[j]);
+    if(i >= 0 && rank[i] < bestRank[i]){ bestRank = rank; best = games; }
   }
   return best;
 }
@@ -635,7 +774,9 @@ function startTournament(){
   const rounds = Math.max(1, Math.min(MAXR, Math.floor(su.rounds) || 1));
   showErr("");
   su.names = names; su.rounds = rounds;
-  S.tour = {players:names, boards:su.boards, rounds, games:buildSchedule(names, su.boards, rounds)};
+  const strong = names.filter((_,i) => su.strong[i]);
+  S.tour = {players:names, boards:su.boards, rounds, strong, spread:su.spread,
+    games:buildSchedule(names, su.boards, rounds, {strong:new Set(strong), spread:su.spread})};
   S.results = {}; S.final = {lineup:null, ...blank()}; S.order = [...names];
   save(); renderAll(); window.scrollTo(0,0);
 }
@@ -649,7 +790,10 @@ document.addEventListener("input", e => {
     const each = gamesEach();
     document.getElementById("roundhint").textContent = `${S.setup.rounds*S.setup.boards} games in total, about ${each.toFixed(each % 1 ? 1 : 0)} each.`;
   } else if(t.dataset && t.dataset.i != null){
-    S.setup.names[+t.dataset.i] = t.value; save();
+    const i = +t.dataset.i;
+    S.setup.names[i] = t.value; save();
+    const star = t.parentNode.querySelector(".star");
+    if(star) star.setAttribute("aria-label", starLabel(i));
   }
 });
 document.addEventListener("change", e => { if(e.target.id === "pcount") setCount(+e.target.value); });
