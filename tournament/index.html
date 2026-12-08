@@ -183,7 +183,6 @@ tr.cut td{padding:6px 0;border-bottom:0}
 .star svg{width:20px;height:20px;fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linejoin:round}
 .star[aria-pressed="true"] svg{fill:var(--brass);stroke:var(--brass)}
 @media (hover:hover){.star:hover svg{stroke:var(--ink)}}
-.tally-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
 .tally{height:38px;display:flex;align-items:center;font-weight:700;font-size:17px}
 .setup .warn{margin:0}
 .setup-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -237,16 +236,15 @@ tr.cut td{padding:6px 0;border-bottom:0}
 const MINP = 4, MAXP = 20, MAXR = 40;
 const KEY = "tactics-tournament-v1";
 const blank = () => ({winner:null,goals:{a:null,b:null}});
-const fresh = () => ({setup:{names:Array(8).fill(""),strong:Array(8).fill(false),spread:true,boards:1,rounds:8,edited:false},tour:null,results:{},final:{lineup:null,...blank()},order:[]});
+const fresh = () => ({setup:{names:Array(8).fill(""),strong:Array(8).fill(false),boards:1,rounds:8,edited:false},tour:null,results:{},final:{lineup:null,...blank()},order:[]});
 let S = load();
 function load(){
   try{
     const s = JSON.parse(localStorage.getItem(KEY));
     if(s && s.setup && Array.isArray(s.setup.names) && s.results && s.final){
-      // Saved before strong players existed: nobody is marked, spread defaults on
+      // Saved before strong players existed: nobody is marked
       const su = s.setup;
       if(!Array.isArray(su.strong) || su.strong.length!==su.names.length) su.strong = su.names.map(() => false);
-      if(typeof su.spread!=="boolean") su.spread = true;
       return s;
     }
   }catch(e){}
@@ -486,10 +484,6 @@ document.addEventListener("click", e => {
     S.setup.strong[i] = !S.setup.strong[i];
     save(); renderSetup(); return;
   }
-  if(act==="spread"){
-    S.setup.spread = !S.setup.spread;
-    save(); renderSetup(); return;
-  }
   if(act==="start"){ startTournament(); return; }
   if(act==="setup"){
     if(!confirmed(b, "Tap again: this clears all scores", "Setup")) return;
@@ -604,11 +598,8 @@ function renderSetup(){
       </div>
       <div class="field">
         <span class="lbl">Strong players</span>
-        <div class="tally-row">
-          <div class="tally">${marked ? `${marked} marked` : "None marked"}</div>
-          ${marked ? `<button class="segbtn" data-act="spread" data-k="spread" aria-pressed="${su.spread}">Even spread: ${su.spread ? "On" : "Off"}</button>` : ""}
-        </div>
-        <p class="hint">${marked ? "Marked players are never partners. Even spread shares them out over everyone else; turn it off if a small group keeps getting the same matchups." : "Tap the star next to a name to mark a strong player. Marked players are never partners."}</p>
+        <div class="tally">${marked ? `${marked} marked` : "None marked"}</div>
+        <p class="hint">${marked ? "" : "Tap the star next to a name to mark a strong player. "}Marked players are never partners, and get shared out evenly over everyone else.</p>
       </div>
     </div>
     ${marked*2 > n ? `<p class="warn">With more than half the players marked, a few marked pairs may be unavoidable. Everyone still plays the same number of games.</p>` : ""}
@@ -670,7 +661,7 @@ function picks(tierS, tierU, ns, nu, last, limit){
   return all(tierS, ns).flatMap(s => us.map(u => s.concat(u)));
 }
 
-function buildSchedule(players, boards, rounds, {strong = new Set(), spread = true} = {}){
+function buildSchedule(players, boards, rounds, strong = new Set()){
   const n = players.length, per = boards * 4, seats = seatings(boards);
   const star = players.map(p => strong.has(p)), k = star.filter(Boolean).length;
   // Think of the rotation as one long line of seats, everyone once per pass.
@@ -689,7 +680,7 @@ function buildSchedule(players, boards, rounds, {strong = new Set(), spread = tr
       if(star[x] && star[y]) c += COST.strongPair;
       // Measured from whoever has had the fewest marked partners, and capped
       // so it never outweighs a repeated partner
-      else if(spread && star[x]!==star[y]) c += COST.spread * Math.min(9, mates[star[x] ? y : x] - fewest);
+      else if(star[x]!==star[y]) c += COST.spread * Math.min(9, mates[star[x] ? y : x] - fewest);
       return c;
     };
     // Cheapest way to seat a full round's pool, starting from cost `base`;
@@ -771,8 +762,7 @@ function startTournament(){
   showErr("");
   su.names = names; su.rounds = rounds;
   const strong = names.filter((_,i) => su.strong[i]);
-  S.tour = {players:names, boards:su.boards, rounds, strong, spread:su.spread,
-    games:buildSchedule(names, su.boards, rounds, {strong:new Set(strong), spread:su.spread})};
+  S.tour = {players:names, boards:su.boards, rounds, strong, games:buildSchedule(names, su.boards, rounds, new Set(strong))};
   S.results = {}; S.final = {lineup:null, ...blank()}; S.order = [...names];
   save(); renderAll(); window.scrollTo(0,0);
 }
