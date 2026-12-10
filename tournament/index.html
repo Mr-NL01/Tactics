@@ -105,7 +105,10 @@ h2{margin:0;font-family:var(--display);font-weight:800;font-size:30px;line-heigh
 .win:hover{background:var(--tcs)}
 .win[aria-pressed="true"]{background:var(--tc);color:var(--surface)}
 .vs{font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);text-align:center;line-height:1}
-.game .warn{margin:0}
+.game.check{border-color:var(--red);box-shadow:0 1px 0 var(--red)}
+.st-bad{color:var(--red)}
+.score-warn{margin:0;display:flex;align-items:flex-start;gap:9px;padding:9px 11px;border-radius:4px;background:var(--red-soft);color:var(--red);font-size:13px;font-weight:600}
+.score-warn::before{content:"!";flex:none;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--red);color:var(--surface);font-size:12px;font-weight:800;line-height:1}
 .note{margin:0;font-size:12px;color:var(--muted)}
 
 /* Side panels */
@@ -284,8 +287,9 @@ const other = s => s==="a" ? "b" : "a";
 const res = id => id==="final" ? S.final : (S.results[id] || blank());
 const edit = id => id==="final" ? S.final : (S.results[id] ||= blank());
 // Soft check only: the game still counts, it just flags a likely mis-tap
-const scoreWarn = r => r.winner && r.goals.a!=null && r.goals.b!=null && r.goals[other(r.winner)] > r.goals[r.winner]
-  ? `<p class="warn" role="status">Check this score: the losing team closed more numbers than the winner.</p>` : "";
+const badScore = r => !!r.winner && r.goals.a!=null && r.goals.b!=null && r.goals[other(r.winner)] > r.goals[r.winner];
+const scoreWarn = r => badScore(r) ? `<p class="score-warn" role="status"><span><b>Check this score.</b> The losing team closed more numbers than the winner.</span></p>` : "";
+const statusText = r => badScore(r) ? `<span class="st-bad">Check score</span>` : complete(r) ? "Done" : touched(r) ? "Scoring" : "";
 const complete = r => !!r.winner && r.goals.a!=null && r.goals.b!=null;
 const touched = r => !!r.winner || r.goals.a!=null || r.goals.b!=null;
 const doneCount = () => GAMES.filter(g=>complete(res(g.id))).length;
@@ -329,9 +333,9 @@ function teamHTML(id, players, side, r){
 
 function gameHTML(g, live){
   const r = res(g.id);
-  const st = complete(r) ? "Done" : touched(r) ? "Scoring" : "";
+  const st = statusText(r);
   const note = g.uncounted.length ? `<p class="note"><sup>†</sup> ${g.uncounted.length>1 ? `Doesn't count toward the rankings of ${esc(joinNames(g.uncounted.map(nick)))}` : `Doesn't count toward ${escN(g.uncounted[0])}'s own ranking`} (extra game).</p>` : "";
-  return `<article class="game${live && !complete(r) ? " live" : ""}">
+  return `<article class="game${badScore(r) ? " check" : live && !complete(r) ? " live" : ""}">
     <div class="game-head"><span>${S.tour.boards>1 ? `Board ${g.board}` : "Game"}</span><span class="st">${st}${touched(r) ? `<button class="linkbtn" data-act="clear" data-g="${g.id}" data-k="${g.id}-clear">Clear</button>` : ""}</span></div>
     ${teamHTML(g.id, g.a, "a", r)}
     <div class="vs">vs</div>
@@ -406,7 +410,7 @@ function renderFinal(list){
     el.innerHTML = `<p class="kick">After Round ${NR}</p><h2>The Final</h2>
       <p class="panel-sub">#1 &amp; #4 against #2 &amp; #3. ${touched(F) ? "" : `<button class="linkbtn" data-act="unlock" data-k="unlock">Change lineup</button>`}</p>
       <div class="game" style="background:transparent;border:0;padding:0">
-        <div class="game-head"><span>Either board</span><span class="st">${complete(F)?"Done":touched(F)?"Scoring":""}${touched(F)?`<button class="linkbtn" data-act="clear" data-g="final" data-k="final-clear">Clear</button>`:""}</span></div>
+        <div class="game-head"><span>Either board</span><span class="st">${statusText(F)}${touched(F)?`<button class="linkbtn" data-act="clear" data-g="final" data-k="final-clear">Clear</button>`:""}</span></div>
         ${teamHTML("final", F.lineup.a, "a", F)}
         <div class="vs">vs</div>
         ${teamHTML("final", F.lineup.b, "b", F)}
