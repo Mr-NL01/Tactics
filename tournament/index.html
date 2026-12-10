@@ -186,6 +186,13 @@ tr.cut td{padding:6px 0;border-bottom:0}
 .tally{height:38px;display:flex;align-items:center;font-weight:700;font-size:17px}
 .setup .warn{margin:0}
 .setup-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.bulk{display:grid;gap:10px}
+.bulk .lbl{margin-top:8px}
+.bulk-intro{margin:0;font-size:14px;color:var(--muted);max-width:62ch}
+.bulk-intro b{color:var(--ink);font-weight:600}
+.bulk textarea{width:100%;min-height:300px;padding:10px 12px;border:1.5px solid var(--line);border-radius:4px;background:var(--surface-2);color:var(--ink);font:600 15px/1.6 var(--body);resize:vertical}
+.bulk textarea:focus{outline:none;border-color:var(--ink)}
+.bulk .hint{max-width:none}
 .err{margin:0;padding:9px 11px;border-radius:4px;background:var(--red-soft);color:var(--red);font-size:13px;font-weight:600}
 .prog-col{display:grid;justify-items:end;gap:10px;width:min(100%,340px)}
 .ghost.small{padding:5px 11px;font-size:12px}
@@ -195,7 +202,7 @@ tr.cut td{padding:6px 0;border-bottom:0}
 <div class="wrap" id="setup-view" hidden>
   <header class="top">
     <div>
-      <p class="kicker">Set up a tournament</p>
+      <p class="kicker" id="setup-kicker">Set up a tournament</p>
       <h1>Tactics Darts Tournament</h1>
     </div>
   </header>
@@ -476,6 +483,25 @@ document.addEventListener("click", e => {
     S.setup.strong[i] = !S.setup.strong[i];
     save(); renderSetup(); return;
   }
+  if(act==="bulk"){ bulkText = listText(); renderSetup(); window.scrollTo(0,0); document.getElementById("bulktext").focus(); return; }
+  if(act==="bulkback"){ bulkText = null; renderSetup(); document.querySelector('[data-act="bulk"]').focus(); return; }
+  if(act==="bulkcopy"){
+    const ta = document.getElementById("bulktext");
+    const done = () => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy list"; }, 2000); };
+    const fallback = () => { ta.select(); if(document.execCommand("copy")) done(); };
+    if(navigator.clipboard) navigator.clipboard.writeText(ta.value).then(done, fallback); else fallback();
+    return;
+  }
+  if(act==="bulkload"){
+    const list = parseList(bulkText);
+    if(!list.length) return showErr("Paste at least one name.");
+    const keep = list.slice(0, MAXP), n = Math.max(MINP, keep.length);
+    S.setup.names = Array.from({length:n}, (_,i) => keep[i] ? keep[i].name : "");
+    S.setup.strong = Array.from({length:n}, (_,i) => !!(keep[i] && keep[i].strong));
+    bulkText = null; setCount(n);
+    if(list.length > MAXP) showErr(`Only the first ${MAXP} names were loaded: ${MAXP} players is the most.`);
+    return;
+  }
   if(act==="start"){ startTournament(); return; }
   if(act==="setup"){
     if(!confirmed(b, "Tap again: this clears all scores", "Setup")) return;
@@ -555,7 +581,53 @@ function gamesEach(){
 const STAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L14.5 9.3L21.1 9.8L16.1 14.1L17.6 20.6L12 17.1L6.4 20.6L7.9 14.1L2.9 9.8L9.5 9.3Z"/></svg>`;
 const starLabel = i => `Mark ${S.setup.names[i].trim() || `Player ${i+1}`} as a strong player`;
 
+/* ---------- Pasted lists ---------- */
+// One name per line (or comma separated on a single line). A * or ⭐ at either
+// end marks a strong player; so does an x, yes or 1 in a second spreadsheet column.
+const YES = /^(x|\*|⭐️?|1|y|yes|ja|j|true|strong)$/i;
+const MARK = /^(\*|⭐️?)\s*|\s*(\*|⭐️?)$/;
+function parseList(text){
+  let lines = String(text || "").replace(/\r/g, "").split("\n");
+  if(lines.filter(l => l.trim()).length === 1 && !/\t/.test(text)) lines = lines.join("").split(/[,;]/);
+  const out = [];
+  for(const line of lines){
+    const [first, ...rest] = line.split("\t");
+    // List numbering and bullets from sign-up lists: "1. Jan", "2) Piet", "- Kees"
+    let name = first.trim().replace(/^(\d{1,2}[.)]|[-•–·])\s*/, ""), strong = rest.some(c => YES.test(c.trim()));
+    while(MARK.test(name)){ name = name.replace(MARK, "").trim(); strong = true; }
+    if(name) out.push({name, strong});
+  }
+  return out;
+}
+// The current players in the same format, for copying or editing as text
+const listText = () => S.setup.names.map((v,i) => v.trim() && (S.setup.strong[i] ? `${v.trim()} *` : v.trim())).filter(Boolean).join("\n");
+const bulkSummary = () => {
+  const list = parseList(bulkText), marked = list.filter(p => p.strong).length;
+  if(!list.length) return "No names yet.";
+  return `${list.length} name${list.length>1?"s":""}${marked ? `, ${marked} marked` : ""}.${list.length > MAXP ? ` Only the first ${MAXP} will be loaded.` : ""}`;
+};
+let bulkText = null;   // Text on the bulk load page; null while that page is closed
+
+function renderBulk(){
+  document.getElementById("setup-kicker").textContent = "Bulk load players";
+  document.getElementById("setup").innerHTML = `
+    <div class="bulk">
+      <p class="bulk-intro">Paste a list with <b>one name per line</b>, or separated by commas. Put a <b>*</b> before or after a name to mark a strong player. A column copied from Excel or Google Sheets works too; an <b>x</b> in the next column marks a star. Loading replaces the current players.</p>
+      <label class="lbl" for="bulktext">Player list</label>
+      <textarea id="bulktext" spellcheck="false" autocomplete="off" placeholder="Jan&#10;Piet *&#10;Kees&#10;Marieke *">${esc(bulkText)}</textarea>
+      <p class="hint" id="bulksum" aria-live="polite">${bulkSummary()}</p>
+    </div>
+    <p class="err" id="err" hidden></p>
+    <div class="setup-acts">
+      <button class="ghost" data-act="bulkback">Back</button>
+      <button class="ghost" data-act="bulkcopy">Copy list</button>
+      <button class="btn" data-act="bulkload">Load players</button>
+    </div>`;
+}
+
 function renderSetup(){
+  if(bulkText !== null) return renderBulk();
+  document.getElementById("setup-kicker").textContent = "Set up a tournament";
   const su = S.setup, n = su.names.length;
   const k = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
   const cells = su.names.map((v,i) =>
@@ -599,6 +671,7 @@ function renderSetup(){
     <p class="err" id="err" hidden></p>
     <div class="setup-acts">
       <button class="ghost" data-act="clearnames" data-k="clearnames">Delete all players</button>
+      <button class="ghost" data-act="bulk" data-k="bulk">Bulk load</button>
       <button class="btn" data-act="start" data-k="start">Lock players and play</button>
     </div>`;
   if(k){ const el = document.querySelector(`#setup [data-k="${CSS.escape(k)}"]`); if(el) el.focus(); }
@@ -766,6 +839,9 @@ document.addEventListener("input", e => {
     S.setup.edited = true; save();
     const each = gamesEach();
     document.getElementById("roundhint").textContent = `${S.setup.rounds*S.setup.boards} games in total, about ${each.toFixed(each % 1 ? 1 : 0)} each.`;
+  } else if(t.id === "bulktext"){
+    bulkText = t.value;
+    document.getElementById("bulksum").textContent = bulkSummary();
   } else if(t.dataset && t.dataset.i != null){
     const i = +t.dataset.i;
     S.setup.names[i] = t.value; save();
@@ -774,6 +850,20 @@ document.addEventListener("input", e => {
   }
 });
 document.addEventListener("change", e => { if(e.target.id === "pcount") setCount(+e.target.value); });
+// Pasting a list into a name box fills the boxes from there down
+document.addEventListener("paste", e => {
+  const t = e.target;
+  if(!t.closest || !t.closest(".cell") || t.dataset.i == null) return;
+  const list = parseList(e.clipboardData.getData("text"));
+  if(list.length < 2) return;
+  e.preventDefault();
+  const su = S.setup, i = +t.dataset.i, end = Math.min(MAXP, i + list.length);
+  while(su.names.length < end){ su.names.push(""); su.strong.push(false); }
+  list.slice(0, end - i).forEach((p,j) => { su.names[i+j] = p.name; su.strong[i+j] = p.strong; });
+  setCount(su.names.length);
+  document.getElementById("p"+(end-1)).focus();
+  if(end - i < list.length) showErr(`Only the first ${end-i} names were added: ${MAXP} players is the most.`);
+});
 
 renderAll();
 </script>
