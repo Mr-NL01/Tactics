@@ -105,6 +105,7 @@ h2{margin:0;font-family:var(--display);font-weight:800;font-size:30px;line-heigh
 .win:hover{background:var(--tcs)}
 .win[aria-pressed="true"]{background:var(--tc);color:var(--surface)}
 .vs{font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);text-align:center;line-height:1}
+.game .warn{margin:0}
 .note{margin:0;font-size:12px;color:var(--muted)}
 
 /* Side panels */
@@ -282,6 +283,9 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":
 const other = s => s==="a" ? "b" : "a";
 const res = id => id==="final" ? S.final : (S.results[id] || blank());
 const edit = id => id==="final" ? S.final : (S.results[id] ||= blank());
+// Soft check only: the game still counts, it just flags a likely mis-tap
+const scoreWarn = r => r.winner && r.goals.a!=null && r.goals.b!=null && r.goals[other(r.winner)] > r.goals[r.winner]
+  ? `<p class="warn" role="status">Check this score: the losing team closed more numbers than the winner.</p>` : "";
 const complete = r => !!r.winner && r.goals.a!=null && r.goals.b!=null;
 const touched = r => !!r.winner || r.goals.a!=null || r.goals.b!=null;
 const doneCount = () => GAMES.filter(g=>complete(res(g.id))).length;
@@ -332,7 +336,7 @@ function gameHTML(g, live){
     ${teamHTML(g.id, g.a, "a", r)}
     <div class="vs">vs</div>
     ${teamHTML(g.id, g.b, "b", r)}
-    ${note}
+    ${scoreWarn(r)}${note}
   </article>`;
 }
 
@@ -406,6 +410,7 @@ function renderFinal(list){
         ${teamHTML("final", F.lineup.a, "a", F)}
         <div class="vs">vs</div>
         ${teamHTML("final", F.lineup.b, "b", F)}
+        ${scoreWarn(F)}
       </div>${champ}`;
     return;
   }
