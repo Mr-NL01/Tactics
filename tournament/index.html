@@ -471,14 +471,6 @@ document.addEventListener("click", e => {
     S.setup.strong = S.setup.strong.map(() => false);
     showErr(""); save(); renderSetup(); return;
   }
-  if(act==="shuffle"){
-    // Stars travel with their names; fully empty cells go to the end
-    const su = S.setup;
-    const filled = shuffle(su.names.map((v,i) => ({name:v.trim(), strong:su.strong[i]})).filter(e => e.name || e.strong));
-    su.names = su.names.map((_, i) => filled[i] ? filled[i].name : "");
-    su.strong = su.strong.map((_, i) => !!(filled[i] && filled[i].strong));
-    save(); renderSetup(); return;
-  }
   if(act==="strong"){
     const i = +b.dataset.i;
     S.setup.strong[i] = !S.setup.strong[i];
@@ -607,7 +599,6 @@ function renderSetup(){
     <p class="err" id="err" hidden></p>
     <div class="setup-acts">
       <button class="ghost" data-act="clearnames" data-k="clearnames">Delete all players</button>
-      <button class="ghost" data-act="shuffle" data-k="shuffle">Shuffle players</button>
       <button class="btn" data-act="start" data-k="start">Lock players and play</button>
     </div>`;
   if(k){ const el = document.querySelector(`#setup [data-k="${CSS.escape(k)}"]`); if(el) el.focus(); }
